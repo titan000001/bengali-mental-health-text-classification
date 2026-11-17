@@ -1,0 +1,5 @@
+{
+  "dataset": "data/BMHD.xlsx",
+  "model": "models/bmhd_linear_svm.joblib",
+  "reports": "reports"
+}

@@ -1,0 +1,16 @@
+.venv*/
+__pycache__/
+.streamlit/secrets.toml
+data/*.xlsx
+data/*.csv
+data/*.json
+*.pyc
+models/*.joblib
+models/*.metadata.json
+reports/*.csv
+reports/*.json
+reports/*.png
+!reports/.gitkeep
+.env
+*.log
+.gstack/
