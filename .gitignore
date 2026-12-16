@@ -14,3 +14,6 @@ reports/*.png
 .env
 *.log
 .gstack/
+
+/reports/baselines/
+/.local-archive/

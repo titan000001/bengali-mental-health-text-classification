@@ -1,129 +1,67 @@
-<div align="center">
-
 # Bengali mental-health text classification
 
-**A reproducible BMHD research baseline for a Windows student team.**
+A local research demo that classifies Bengali text into the 11 categories in the reference BMHD dataset. It compares Logistic Regression and Linear SVM using the same TF-IDF feature settings. The results describe dataset categories. Use synthetic text for demonstrations and keep clinical diagnosis and risk assessment outside the scope of the project.
 
-![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)
-![Streamlit](https://img.shields.io/badge/Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
-![Research prototype](https://img.shields.io/badge/Status-research_prototype-087F8C)
+## Run it on Windows
 
-</div>
+1. Install Python 3.12 x64 with the Windows Python launcher enabled. The first setup needs internet access to install dependencies.
+2. Obtain the BMHD workbook through the team or dataset authors and save it as `data/BMHD.xlsx`. The workbook's terms are separate from the source code.
+3. Double-click `run_demo_windows.bat`. The launcher prepares the environment, trains on CPU if needed, and starts the app at [localhost:8501](http://localhost:8501).
+4. Select a classifier and try this synthetic sample. Submit again with the other classifier to compare. Stop the app with Ctrl+C in its terminal.
 
-> **Research demonstration only.** Outputs are BMHD dataset categories, not diagnoses,
-> clinical risk estimates, or evidence that a writer has a condition. Avoid identifiable text.
+> আজ আবহাওয়া খুব সুন্দর। বাইরে হাঁটতে ভালো লাগছে।
 
-## Start on Windows
-
-**Requires Windows 10/11 x64, Python 3.12 x64 with the Python launcher, and internet
-for the first setup.** Install Python from [python.org](https://www.python.org/downloads/windows/).
-Newer Python releases may not support the locked scientific packages.
-
-1. Clone this repository or download its ZIP and extract it to a writable folder.
-2. Obtain the original workbook from the dataset authors/team and put it at `data/BMHD.xlsx`.
-3. Double-click **`run_demo_windows.bat`**.
-
-The launcher prepares `.venv`, installs locked packages, trains when needed, and opens
-the local Streamlit demo. Initial setup/training takes a few minutes; later launches
-reuse the environment and matching model. No terminal activation is required.
-If the browser does not open, visit **http://localhost:8501**. Stop the app with Ctrl+C.
-
-The workbook, trained model, and generated reports are intentionally excluded from Git.
-Obtain data under its authors' terms; this repository does not grant dataset rights.
-
-## Commands
-
-Run these from the project folder in PowerShell, or use the double-click batch files.
+From PowerShell in the project root:
 
 | Task | Command |
 |---|---|
-| Install/check dependencies | `setup_windows.bat` |
-| Prepare model and launch | `run_demo_windows.bat` |
-| Force training and evaluation | `train_windows.bat` |
-| Validate workbook and artifact | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -Action check` |
-| Export held-out prediction errors | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -Action analyze` |
-| Run regression tests | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -Action test` |
+| Launch the demo | `.\run_demo_windows.bat` |
+| Prepare the environment only | `.\setup_windows.bat` |
+| Retrain and regenerate evaluation reports | `.\train_windows.bat` |
+| Validate the workbook and saved model | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -Action check` |
+| Export held-out predictions and errors | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -Action analyze` |
+| Run synthetic regression tests | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -Action test` |
 
-The per-command execution-policy flag applies only to that PowerShell process; no
-machine-wide policy is changed. On institution-managed computers, follow local policy.
-Setup never downloads or installs Python automatically, and preserves an incompatible
-existing `.venv` under a uniquely named `.venv-backup-*` folder.
+If setup cannot find Python, check that `py -3.12` selects a 64-bit installation. If the workbook is missing, check its configured path and column names. For a stale bundle, close the demo and relaunch it to retrain. If port 8501 is busy, close the previous demo. The execution policy flag applies only to the PowerShell process started by the command.
 
-## Updating the dataset or model
+## How it works
 
-Edit **`project_config.json`** to change the workbook, model output, or report folder.
-Relative paths resolve from the project directory, including when launched elsewhere.
-The workbook must contain nonempty `Mental_State`, `Bengali_Description`, and
-`English_Description` columns. The baseline trains on Bengali text only.
-
-Replace the workbook or change `train_baseline.py` to update preprocessing, features,
-classifier, or split settings. The launcher compares SHA-256 fingerprints of the data,
-training/workflow source, configuration, and scientific package versions against a
-local model metadata file. It retrains when they differ. Model artifact changes also
-invalidate the fingerprint. Keep model-specific wording in `app.py` aligned with changes.
-
-Error analysis evaluates the **saved model** against its reproducible held-out split,
-so exported errors correspond to the demo artifact. SVM score margins are not probabilities.
-Only load trusted joblib artifacts; model deserialization can execute code.
-
-## Baseline and evaluation
-
-| Configuration | Accuracy | Macro-F1 | Weighted-F1 |
-|---|---:|---:|---:|
-| Word TF-IDF + Linear SVM | 62.33% | 62.20% | 62.11% |
-| Word + character TF-IDF + Linear SVM | **69.80%** | **69.97%** | **69.79%** |
-
-Reference run on the current workbook: 10,672 raw rows, 10,643 retained, 11 categories.
-Six conflicting normalized-text groups (12 rows) are removed completely; 17 remaining
-same-label duplicate rows are removed. The split is stratified 80/20, seed 42.
-Word features use 1–2 grams; character features use 2–5 grams; classifier is `LinearSVC(C=1.0)`.
-Metrics describe one held-out row-level split, not clinical performance. Future data/model
-changes may produce different numbers; inspect freshly generated `reports/baseline_results.json`.
-
-Limitations: Bengali descriptions are translated; natural Bengali and Banglish performance
-is unverified. User-level splitting is unavailable. External validation, annotation review,
-and the proposed hard-negative experiment remain research work.
+1. **Validate and clean.** The workbook needs nonblank `Mental_State`, `Bengali_Description`, and `English_Description` columns. Whitespace-normalized Bengali text identifies duplicates. Cleaning drops every row from groups with conflicting labels and keeps one row per group with a consistent label. The model uses Bengali descriptions as input and mental-state categories as labels.
+2. **Split and fit.** Both models use the same stratified 80/20 split with seed 42. Word unigrams and bigrams and character sequences of length 2–5 within word boundaries are converted to sparse TF-IDF features. Each pipeline fits its vectorizers using only the training rows, then fits its classifier. Both classifiers use `C=1.0`.
+3. **Evaluate and save.** Held-out predictions produce accuracy, macro-F1, weighted F1, per-class metrics, and confusion matrices. Macro-F1 gives each category equal weight. Training saves both fitted pipelines in one joblib bundle with metadata that fingerprints the workbook, training code, workflow code, configuration, relevant package versions, and model bytes.
+4. **Predict in the demo.** At launch, `project.py` checks the bundle and retrains if inputs or artifacts have changed. Streamlit loads the verified bundle and uses the selected pipeline to transform the submitted text. The app asks for another sample if the text is too short or has no recognized features. The app does not write submitted text to disk.
+5. **Inspect errors.** The analyze command verifies the bundle, rebuilds the same held-out split, and writes predictions, misclassifications, and a separate export for Depression/Suicidal Thought confusions.
 
 ## Project map
 
-```text
-app.py                     Local classification demo
-project.py                 Commands, shared paths, model provenance
-project_config.json        Dataset and artifact locations
-train_baseline.py          Cleaning, feature comparison, evaluation
-analyze_errors.py          Saved-model held-out error exports
-scripts/bootstrap.ps1      Supported Python and environment setup
-requirements-lock.txt      Exact tested Windows dependency versions
-tests/                     Synthetic tests; no private workbook needed
-.github/workflows/         Windows CI
-data/ models/ reports/     Local research inputs and generated outputs
-```
-
-## Troubleshooting
-
-| Symptom | Action |
+| Path | Responsibility |
 |---|---|
-| Python 3.12 not found | Install Python 3.12 x64 with its Python launcher; retry. |
-| Package installation fails | Check internet/proxy access to PyPI. The launcher stops on errors; retry after fixing access. |
-| Environment has conflicting packages | Close the demo, rename `.venv`, and rerun setup. |
-| Workbook missing/columns invalid | Check `project_config.json` and the three required column names. |
-| Model out of date | Close the demo and relaunch with `run_demo_windows.bat`. |
-| Port 8501 already in use | Close the previous demo terminal before launching again. |
-| Paths contain spaces | Batch launchers handle quoting and select their own project folder. |
+| [app.py](app.py) | Streamlit model selection, input form, and prediction display. |
+| [project.py](project.py) | Command dispatcher and shared paths, model names, and provenance checks. |
+| [project_config.json](project_config.json) | Workbook, model, and report paths. Relative paths resolve from the project root. |
+| [bmhd/train.py](bmhd/train.py) | `clean_bmhd`, `split_data`, feature and classifier construction, training, and evaluation. |
+| [bmhd/analyze.py](bmhd/analyze.py) | Error exports from the saved models on the held-out split. |
+| [bmhd/__init__.py](bmhd/__init__.py) | Marks the training and analysis code as a Python package. |
+| [scripts/bootstrap.ps1](scripts/bootstrap.ps1) and root `.bat` files | Windows setup and launch. The bootstrap creates `.venv/`, installs locked packages, and dispatches commands. The batch files provide shortcuts for setup, training, and the demo. |
+| [requirements.txt](requirements.txt) and [requirements-lock.txt](requirements-lock.txt) | Direct dependencies and the pinned environment used by setup and CI. |
+| [tests/test_workflow.py](tests/test_workflow.py) and [.github/workflows/checks.yml](.github/workflows/checks.yml) | Synthetic tests and the Windows CI job. No private workbook is needed. |
+| [.streamlit/config.toml](.streamlit/config.toml) | Streamlit runtime settings. |
+| `data/`, `models/`, `reports/` | Local workbook, generated bundles and provenance, and evaluation outputs. |
+| [.gitignore](.gitignore) and [.gitattributes](.gitattributes) | Git exclusions and line-ending settings. |
 
-Run the test command before sharing changes. GitHub Actions tests the locked dependencies
-and synthetic cleaning, pipeline serialization, provenance, and missing-model UI behavior
-on Windows. See [CONTRIBUTING.md](CONTRIBUTING.md) for branch and dependency-update guidance.
+Training writes `model_comparison.csv`, `dataset_audit.json`, `baseline_results.json`, and `split_manifest.csv` under `reports/baselines/`. Find per-class metrics and confusion matrices in its `logistic/` and `svm/` folders. The analyze command adds row-level exports in those same folders. Keep workbooks and text exports local, and load joblib bundles only from trusted sources.
 
-## Team
+## Reference results and next steps
 
-- **MD. Tawhidul Islam** — research coordination and model experiments
-- **Sumona Khatun** — dataset inspection and preprocessing
-- **Mahfuza Islam Mim** — annotation coordination and documentation
+The reference workbook had 10,672 rows. Cleaning removed 12 rows with conflicting labels and 17 same-label duplicates, leaving 8,514 training rows and 2,129 held-out rows.
 
-Public visibility does not imply a software license. The team has not assigned a license
-yet; dataset licensing is separate. The app does not save submitted text to disk.
-Before making this repository public, confirm every listed contributor agrees to public
-source release and review Git history for any previously committed private workbook,
-predictions, credentials, or generated model. `.gitignore` cannot remove data from history.
+| Model | Accuracy | Macro-F1 | Weighted F1 |
+|---|---:|---:|---:|
+| Logistic Regression | 69.99% | 70.05% | 69.90% |
+| Linear SVM | 69.80% | 69.97% | 69.79% |
+
+The two models performed similarly on this split. Depression and Suicidal Thought had the lowest F1 scores for both. The dataset contains Bengali translations of English posts, and the split is by row because writer identifiers are unavailable. Performance on naturally written Bengali and Banglish remains unmeasured.
+
+To continue the work, change paths in `project_config.json`, model or data logic in `bmhd/train.py`, report logic in `bmhd/analyze.py`, and interface behavior in `app.py`. Run the synthetic tests before sharing changes. For model experiments, retrain and compare aggregate and per-class results on the same split. When dependencies change, update the direct requirements and regenerate the lock in a clean Python 3.12 environment. Run tests and retrain with the updated lock.
+
+Project team: MD. Tawhidul Islam, Sumona Khatun, and Mahfuza Islam Mim. The team has yet to assign a software license.

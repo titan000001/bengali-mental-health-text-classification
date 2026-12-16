@@ -6,7 +6,7 @@ try {
     $python = Join-Path $projectRoot '.venv\Scripts\python.exe'
     $valid = $false
     if (Test-Path $python) {
-        $version = & $python -c "import sys; print('.'.join(map(str, sys.version_info[:2])))" 2>$null
+        $version = & $python -c "import sys; assert sys.maxsize > 2**32; print('.'.join(map(str, sys.version_info[:2])))" 2>$null
         $valid = ($LASTEXITCODE -eq 0 -and $version -eq '3.12')
     }
     if (-not $valid) {
@@ -22,7 +22,8 @@ try {
         & py -3.12 -m venv .venv
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the Python environment.' }
     }
-    $lockHash = (Get-FileHash 'requirements-lock.txt' -Algorithm SHA256).Hash
+    $lockHash = & $python -c "import hashlib; from pathlib import Path; print(hashlib.sha256(Path('requirements-lock.txt').read_bytes()).hexdigest())"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not fingerprint requirements-lock.txt.' }
     $stamp = '.venv\requirements.sha256'
     $needsInstall = -not (Test-Path $stamp)
     if (-not $needsInstall) { $needsInstall = (Get-Content $stamp -Raw).Trim() -ne $lockHash }
@@ -31,7 +32,7 @@ try {
         $needsInstall = $LASTEXITCODE -ne 0
     }
     if ($needsInstall) {
-        & $python -m pip install --only-binary=:all: -r requirements-lock.txt
+        & $python -m pip install -r requirements-lock.txt
         if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check your connection and retry. No success stamp was written.' }
     }
     & $python -m pip check
@@ -41,7 +42,7 @@ try {
     elseif ($Action -eq 'test') {
         & $python -m unittest discover -s tests -v
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        & $python -m py_compile app.py project.py train_baseline.py analyze_errors.py
+        & $python -m py_compile app.py project.py bmhd/__init__.py bmhd/train.py bmhd/analyze.py
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     else { & $python project.py $Action; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }

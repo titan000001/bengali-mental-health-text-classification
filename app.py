@@ -1,68 +1,46 @@
-import streamlit as st
 import joblib
-from project import MODEL_PATH, model_status
+import streamlit as st
 
-st.set_page_config(
-    page_title="Bengali Text Classification Prototype",
-    page_icon="📝",
-    layout="centered",
-)
+from project import MODEL_NAMES, MODEL_PATH, METADATA_PATH, model_status
 
-@st.cache_resource
-def load_model(path, modified_ns):
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(
-            f"Model file not found: {MODEL_PATH}. Run `python train_baseline.py` first."
-        )
-    return joblib.load(path)
+st.set_page_config(page_title="Bengali text classification", layout="centered")
+
+
+@st.cache_resource(max_entries=1)
+def load_baselines(model_modified_ns, metadata_modified_ns):
+    valid, reason = model_status()
+    if not valid:
+        raise ValueError(reason)
+    return joblib.load(MODEL_PATH)
+
 
 st.title("Bengali mental-health text classification")
-st.caption("Academic prototype • BMHD dataset • TF-IDF + Linear SVM")
-
+st.caption("BMHD research demo · TF-IDF baselines")
 st.warning(
-    "Research demonstration only. The predicted label represents a category in the "
-    "BMHD dataset; it is not a clinical diagnosis or an assessment of a person's health. "
-    "Do not enter names or personally identifying information."
+    "Outputs describe BMHD dataset categories and are for research demonstrations. "
+    "Do not use them for diagnosis or risk assessment. Use synthetic text without identifying details."
 )
 
 try:
-    valid, reason = model_status()
-    if not valid:
-        st.error(reason + " Close this app and run run_demo_windows.bat to prepare the current model.")
-        st.stop()
-    model = load_model(str(MODEL_PATH), MODEL_PATH.stat().st_mtime_ns)
+    models = load_baselines(MODEL_PATH.stat().st_mtime_ns, METADATA_PATH.stat().st_mtime_ns)
 except Exception as exc:
-    st.error(f"Could not load the model: {exc}")
+    st.error(f"Could not load the baselines. Run run_demo_windows.bat to prepare them. {exc}")
     st.stop()
 
-st.markdown("### Enter Bengali text")
-text = st.text_area(
-    "Text to classify",
-    height=180,
-    placeholder="এখানে বাংলা লেখা লিখুন...",
-    help="The current baseline was trained on the Bengali_Description column. Banglish performance has not yet been evaluated.",
-)
+with st.form("classification"):
+    kind = st.selectbox("Model", options=list(MODEL_NAMES), format_func=MODEL_NAMES.get)
+    sample = st.text_area("Bengali text", height=180, max_chars=10000)
+    submitted = st.form_submit_button("Classify text", type="primary", width="stretch")
 
-if st.button("Classify text", type="primary", width="stretch", key="classify"):
-    cleaned = text.strip()
-    if len(cleaned) < 3:
-        st.info("Please enter a longer text sample.")
+if submitted:
+    text = sample.strip()
+    if len(text) < 3:
+        st.info("Enter a longer Bengali text sample.")
     else:
-        prediction = model.predict([cleaned])[0]
-        st.success(f"Predicted dataset category: **{prediction}**")
-        st.caption(
-            "This is a model prediction against the dataset's existing labels. "
-            "It should not be interpreted as a diagnosis, a risk score, or evidence "
-            "that the writer has the condition named by the label."
-        )
-
-with st.expander("About this prototype"):
-    st.write(
-        "The model uses Bengali text from the BMHD spreadsheet. It combines word-level "
-        "and character-level TF-IDF features with a Linear Support Vector Classifier. "
-        "The current version is a baseline for an academic project."
-    )
-    st.write(
-        "The prototype does not save submitted text. Predictions and performance "
-        "must be evaluated further before any broader use."
-    )
+        model = models[kind]
+        features = model.named_steps["features"].transform([text])
+        if features.nnz == 0:
+            st.info("The selected model recognized none of the text features. Try a different Bengali sample.")
+        else:
+            prediction = model.named_steps["classifier"].predict(features)[0]
+            st.success(f"Predicted dataset category: {prediction}")

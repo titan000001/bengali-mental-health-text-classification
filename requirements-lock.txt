@@ -1,5 +1,5 @@
 # Tested on Windows x64 / Python 3.12. Regenerate deliberately after dependency updates.
-# This full transitive lock is intentionally platform-specific; Windows is the supported target.
+# Full transitive lock for Windows x64.
 altair==6.3.0
 anyio==4.16.0
 attrs==26.1.0

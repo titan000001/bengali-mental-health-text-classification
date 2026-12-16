@@ -9,7 +9,7 @@ import joblib
 import pandas as pd
 
 import project
-from train_baseline import build_model, clean_bmhd
+from bmhd.train import build_model, clean_bmhd
 
 
 def frame(rows):
@@ -36,12 +36,14 @@ class CleaningTests(unittest.TestCase):
     def test_pipeline_trains_and_serializes_on_synthetic_text(self):
         texts = ["শান্ত ভালো দিন", "শান্ত ভালো সকাল", "শান্ত সুন্দর দিন", "শান্ত সুন্দর সকাল",
                  "চিন্তা অস্থির রাত", "চিন্তা অস্থির মন", "চিন্তা কঠিন রাত", "চিন্তা কঠিন মন"]
-        model = build_model()
-        model.fit(texts, ["A"] * 4 + ["B"] * 4)
+        models = {key: build_model(key).fit(texts, ["A"] * 4 + ["B"] * 4)
+                  for key in project.MODEL_NAMES}
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "model.joblib"
-            joblib.dump(model, path)
-            self.assertEqual(list(joblib.load(path).predict([texts[0], texts[-1]])), ["A", "B"])
+            joblib.dump(models, path)
+            for key, model in joblib.load(path).items():
+                with self.subTest(model=key):
+                    self.assertEqual(list(model.predict([texts[0], texts[-1]])), ["A", "B"])
 
 
 class ProvenanceTests(unittest.TestCase):
@@ -51,12 +53,13 @@ class ProvenanceTests(unittest.TestCase):
             dataset, model, metadata = (root / name for name in ("data.xlsx", "model.joblib", "meta.json"))
             for path in (dataset, model):
                 path.write_bytes(b"original")
-            for name in ("train_baseline.py", "project.py", "project_config.json"):
+            (root / "bmhd").mkdir()
+            for name in ("bmhd/train.py", "project.py", "project_config.json"):
                 (root / name).write_text("original", encoding="utf-8")
-            with patch.multiple(project, ROOT=root, DATA_PATH=dataset, MODEL_PATH=model, METADATA_PATH=metadata):
+            with patch.multiple(project, ROOT=root, DATA_PATH=dataset, MODEL_PATH=model, METADATA_PATH=metadata), patch.object(project.importlib.metadata, "version", return_value="test-version"):
                 project.write_metadata(project.training_inputs())
                 self.assertTrue(project.model_status()[0])
-                for path in (dataset, root / "train_baseline.py", root / "project.py", root / "project_config.json", model):
+                for path in (dataset, root / "bmhd" / "train.py", root / "project.py", root / "project_config.json", model):
                     original = path.read_bytes()
                     path.write_bytes(b"changed")
                     self.assertFalse(project.model_status()[0], path.name)

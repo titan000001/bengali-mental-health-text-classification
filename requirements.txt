@@ -3,3 +3,4 @@ openpyxl>=3.1.2
 scikit-learn==1.8.0
 joblib==1.5.3
 streamlit>=1.67,<2
+threadpoolctl==3.8.0
