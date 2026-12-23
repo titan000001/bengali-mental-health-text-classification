@@ -10,7 +10,7 @@ This project fine-tunes `csebuetnlp/banglabert` with a sequence-classification h
 2. Obtain the BMHD workbook through the team or dataset authors and save it as `data/BMHD.xlsx`. The workbook's terms are separate from the source code.
 3. Double-click `run_demo_windows.bat`. The launcher prepares `.venv`, installs locked packages, fine-tunes when needed, and opens the local Streamlit demo at [localhost:8501](http://localhost:8501).
    The first run downloads `csebuetnlp/banglabert` and fine-tunes it on BMHD. This can take hours on CPU; a compatible GPU is recommended. Later launches reuse the environment and matching model. No terminal activation is required.
-4. Try a synthetic Bengali sample. Stop the app with Ctrl+C in its terminal.
+4. Try a synthetic Bengali sample such as `আমি আজ শান্ত ও ভালো অনুভব করছি।` Stop the app with Ctrl+C in its terminal.
 
 From PowerShell in the project root:
 
@@ -38,6 +38,8 @@ The selected checkpoint is [csebuetnlp/banglabert](https://huggingface.co/csebue
 - Head+tail truncation keeps the beginning and end of long inputs
 - After validation selects the best epoch, the model is refit on all training rows for that many epochs, then evaluated once on the held-out 20% test split
 
+On the reference RTX 3050 Laptop (4 GB) run, validation ran 7 epochs in about 43 minutes and the final 5-epoch refit plus test evaluation took about 35 minutes. Peak VRAM was about 3.1 GiB reserved while training with batch size 8 and length 256.
+
 Fine-tuned weights and tokenizer are saved to `models/bmhd_banglabert/`; reports go to `reports/banglabert/`. The old baseline joblib artifacts, if present, are historical and untouched. Inference loads only local fine-tuned files, not the untrained classification head.
 
 The Windows launcher detects `nvidia-smi`, installs CUDA PyTorch from `requirements-gpu.txt` when needed, and verifies GPU access before training. The CUDA runtime is bundled in the wheel; a separate CUDA Toolkit is unnecessary. For manual setup, install `requirements-lock.txt` followed by `requirements-gpu.txt`. Keep the laptop plugged in and close GPU-heavy programs while training. The model card lists **CC BY-NC-SA 4.0**; review its terms and cite the model and normalizer papers before distributing or using derived models.
@@ -62,7 +64,35 @@ The validated training recipe selected epoch 5 on the 852-row validation split (
 | Historical TF-IDF Logistic Regression | 69.99% | 70.05% | 69.90% |
 | Historical TF-IDF Linear SVM | 69.80% | 69.97% | 69.79% |
 
-The BanglaBERT result uses the same test split but a validation-selected recipe; the TF-IDF rows are historical reference baselines. Depression (F1 0.532) and Suicidal Thought (F1 0.642) remain the hardest categories. The test set has 2,129 rows, so differences under roughly one percentage point should be treated cautiously. The dataset contains Bengali translations of English posts and the split is by row because writer identifiers are unavailable; performance on naturally written Bengali and Banglish remains unmeasured.
+Validation trace (10% of the training split, 852 rows):
+
+| Epoch | Train loss | Val accuracy | Val macro-F1 |
+|---:|---:|---:|---:|
+| 1 | 2.0226 | 62.56% | 61.75% |
+| 2 | 1.2049 | 70.19% | 71.16% |
+| 3 | 0.9014 | 73.94% | 74.59% |
+| 4 | 0.7249 | 75.35% | 75.46% |
+| **5** | **0.5873** | **76.88%** | **77.18%** |
+| 6 | 0.4935 | 76.53% | 76.78% |
+| 7 | 0.4393 | 76.53% | 76.64% |
+
+Per-class held-out test metrics for the final refitted model:
+
+| Category | Precision | Recall | F1 | Support |
+|---|---:|---:|---:|---:|
+| Addiction | 0.761 | 0.788 | 0.774 | 198 |
+| Alcoholism | 0.855 | 0.829 | 0.842 | 199 |
+| Anxiety | 0.744 | 0.740 | 0.742 | 204 |
+| Asperger's | 0.702 | 0.742 | 0.722 | 159 |
+| Bipolar | 0.770 | 0.688 | 0.727 | 205 |
+| Borderline Personality | 0.693 | 0.652 | 0.672 | 204 |
+| Depression | 0.535 | 0.529 | 0.532 | 204 |
+| Neutral | 0.944 | 0.944 | 0.944 | 198 |
+| Schizophrenia | 0.783 | 0.776 | 0.779 | 205 |
+| Self Harm | 0.737 | 0.772 | 0.754 | 149 |
+| Suicidal Thought | 0.611 | 0.676 | 0.642 | 204 |
+
+The BanglaBERT result uses the same test split but a validation-selected recipe; the TF-IDF rows are historical reference baselines. Depression (F1 0.532) and Suicidal Thought (F1 0.642) remain the hardest categories, and Depression is most often confused with Suicidal Thought. The test set has 2,129 rows, so differences under roughly one percentage point should be treated cautiously. The dataset contains Bengali translations of English posts and the split is by row because writer identifiers are unavailable; performance on naturally written Bengali and Banglish remains unmeasured.
 
 ## Project map
 
