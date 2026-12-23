@@ -28,12 +28,23 @@ try {
     $needsInstall = -not (Test-Path $stamp)
     if (-not $needsInstall) { $needsInstall = (Get-Content $stamp -Raw).Trim() -ne $lockHash }
     if (-not $needsInstall) {
-        & $python -c "import pandas, sklearn, joblib, streamlit, openpyxl" 2>$null
+        & $python -c "import pandas, sklearn, joblib, streamlit, openpyxl, torch, transformers, normalizer" 2>$null
         $needsInstall = $LASTEXITCODE -ne 0
     }
     if ($needsInstall) {
+        # The authors' normalizer and its dependencies include source distributions.
         & $python -m pip install -r requirements-lock.txt
         if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check your connection and retry. No success stamp was written.' }
+    }
+    # Prefer CUDA on NVIDIA PCs; keep CPU-only setup working for CI and other PCs.
+    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+        & $python -c "import torch; assert torch.version.cuda is not None" 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            & $python -m pip install -r requirements-gpu.txt
+            if ($LASTEXITCODE -ne 0) { throw 'CUDA PyTorch installation failed. Check your connection and retry.' }
+        }
+        & $python -c "import torch; assert torch.cuda.is_available(), 'CUDA unavailable: check your NVIDIA driver'; print('GPU ready:', torch.cuda.get_device_name(0))"
+        if ($LASTEXITCODE -ne 0) { throw 'NVIDIA GPU detected but PyTorch cannot use CUDA. Check your driver before training.' }
     }
     & $python -m pip check
     if ($LASTEXITCODE -ne 0) { throw 'Dependencies are inconsistent. Run setup_windows.bat after repairing or moving .venv.' }
@@ -42,7 +53,7 @@ try {
     elseif ($Action -eq 'test') {
         & $python -m unittest discover -s tests -v
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        & $python -m py_compile app.py project.py bmhd/__init__.py bmhd/train.py bmhd/analyze.py
+        & $python -m py_compile app.py project.py bmhd/__init__.py bmhd/train.py bmhd/analyze.py bmhd/banglabert_model.py
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     else { & $python project.py $Action; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
