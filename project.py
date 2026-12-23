@@ -39,19 +39,21 @@ def training_inputs():
     return {
         "dataset_sha256": digest(DATA_PATH),
         "training_code_sha256": digest(ROOT / "bmhd" / "train.py"),
+        "model_code_sha256": digest(ROOT / "bmhd" / "banglabert_model.py"),
         "workflow_code_sha256": digest(ROOT / "project.py"),
         "config_sha256": digest(ROOT / "project_config.json"),
         "packages": {
             name: importlib.metadata.version(name)
             for name in ("scikit-learn", "numpy", "scipy", "pandas", "openpyxl",
-                         "joblib", "threadpoolctl")
+                         "joblib", "threadpoolctl", "torch", "transformers",
+                         "tokenizers", "safetensors", "normalizer")
         },
     }
 
 
 def model_status():
     if not MODEL_PATH.exists():
-        return False, "No trained baseline bundle found."
+        return False, "No trained model found."
     if not DATA_PATH.is_file():
         return False, f"Dataset missing: {DATA_PATH}"
     try:
@@ -98,7 +100,7 @@ def main():
             if not valid:
                 if not DATA_PATH.is_file():
                     raise FileNotFoundError(f"Place your workbook at {DATA_PATH} before launching.")
-                print(reason + " Training both TF-IDF baselines on CPU...", flush=True)
+                print(reason + " Fine-tuning BanglaBERT (first run requires internet; CPU training can be slow)...", flush=True)
                 from bmhd.train import main as train
                 train()
             return subprocess.call([
