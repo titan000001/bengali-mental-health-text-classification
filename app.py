@@ -1,6 +1,6 @@
 import streamlit as st
-import joblib
-from project import MODEL_PATH, model_status
+from project import MODEL_PATH, METADATA_PATH, model_status
+from banglabert_model import load_model as load_banglabert
 
 st.set_page_config(
     page_title="Bengali Text Classification Prototype",
@@ -8,16 +8,16 @@ st.set_page_config(
     layout="centered",
 )
 
-@st.cache_resource
+@st.cache_resource(max_entries=1)
 def load_model(path, modified_ns):
     if not MODEL_PATH.exists():
         raise FileNotFoundError(
             f"Model file not found: {MODEL_PATH}. Run `python train_baseline.py` first."
         )
-    return joblib.load(path)
+    return load_banglabert(path)
 
 st.title("Bengali mental-health text classification")
-st.caption("Academic prototype • BMHD dataset • TF-IDF + Linear SVM")
+st.caption("Academic prototype • BMHD dataset • Fine-tuned BanglaBERT")
 
 st.warning(
     "Research demonstration only. The predicted label represents a category in the "
@@ -30,7 +30,7 @@ try:
     if not valid:
         st.error(reason + " Close this app and run run_demo_windows.bat to prepare the current model.")
         st.stop()
-    model = load_model(str(MODEL_PATH), MODEL_PATH.stat().st_mtime_ns)
+    model = load_model(str(MODEL_PATH), METADATA_PATH.stat().st_mtime_ns)
 except Exception as exc:
     st.error(f"Could not load the model: {exc}")
     st.stop()
@@ -40,7 +40,7 @@ text = st.text_area(
     "Text to classify",
     height=180,
     placeholder="এখানে বাংলা লেখা লিখুন...",
-    help="The current baseline was trained on the Bengali_Description column. Banglish performance has not yet been evaluated.",
+    help="BanglaBERT is fine-tuned on Bengali_Description. Text is normalized and truncated to the configured token limit. Banglish performance is unverified.",
 )
 
 if st.button("Classify text", type="primary", width="stretch", key="classify"):
@@ -58,9 +58,9 @@ if st.button("Classify text", type="primary", width="stretch", key="classify"):
 
 with st.expander("About this prototype"):
     st.write(
-        "The model uses Bengali text from the BMHD spreadsheet. It combines word-level "
-        "and character-level TF-IDF features with a Linear Support Vector Classifier. "
-        "The current version is a baseline for an academic project."
+        "The model fine-tunes csebuetnlp/banglabert with a sequence-classification head "
+        "on Bengali text from the BMHD spreadsheet, using the authors' normalizer. "
+        "It is an academic research prototype, not a clinical tool."
     )
     st.write(
         "The prototype does not save submitted text. Predictions and performance "
