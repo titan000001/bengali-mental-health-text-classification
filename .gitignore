@@ -7,9 +7,11 @@ data/*.json
 *.pyc
 models/*.joblib
 models/*.metadata.json
+models/bmhd_banglabert*/
 reports/*.csv
 reports/*.json
 reports/*.png
+reports/banglabert/
 !reports/.gitkeep
 .env
 *.log
