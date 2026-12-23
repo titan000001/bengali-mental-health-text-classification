@@ -2,7 +2,7 @@
 
 # Bengali mental-health text classification
 
-**A reproducible BMHD research baseline for a Windows student team.**
+**BanglaBERT fine-tuning on BMHD for a Windows student team.**
 
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)
@@ -25,7 +25,8 @@ Newer Python releases may not support the locked scientific packages.
 3. Double-click **`run_demo_windows.bat`**.
 
 The launcher prepares `.venv`, installs locked packages, trains when needed, and opens
-the local Streamlit demo. Initial setup/training takes a few minutes; later launches
+the local Streamlit demo. The first run downloads `csebuetnlp/banglabert` and fine-tunes
+it on BMHD. This can take hours on CPU; a compatible GPU is recommended. Later launches
 reuse the environment and matching model. No terminal activation is required.
 If the browser does not open, visit **http://localhost:8501**. Stop the app with Ctrl+C.
 
@@ -55,7 +56,31 @@ existing `.venv` under a uniquely named `.venv-backup-*` folder.
 Edit **`project_config.json`** to change the workbook, model output, or report folder.
 Relative paths resolve from the project directory, including when launched elsewhere.
 The workbook must contain nonempty `Mental_State`, `Bengali_Description`, and
-`English_Description` columns. The baseline trains on Bengali text only.
+`English_Description` columns. BanglaBERT trains on Bengali text only.
+
+The selected checkpoint is [csebuetnlp/banglabert](https://huggingface.co/csebuetnlp/banglabert),
+an ELECTRA discriminator, not an already trained mental-health classifier. Training adds
+a sequence-classification head and fine-tunes all weights on the BMHD training split.
+The authors' pinned Bengali normalizer is applied before tokenization in both training
+and inference. `training` in `project_config.json` defaults to an RTX 3050 with 4 GB
+VRAM: 3 epochs, batch size 1, maximum token length 128, and learning rate 2e-5.
+FP16 on CUDA and gradient checkpointing reduce GPU memory use. Gradients accumulate
+over 8 batches before each optimizer update (effective batch size 8; the final group
+may be smaller). Long inputs are truncated, so this setting can affect accuracy.
+The held-out 20% is used only for final evaluation, not training or checkpoint selection.
+
+Fine-tuned weights and tokenizer are saved to `models/bmhd_banglabert/`; new reports
+go to `reports/banglabert/`. Existing SVM artifacts/reports are left untouched.
+Inference loads only local fine-tuned files, not the untrained classification head.
+The Windows launcher detects `nvidia-smi`, installs CUDA PyTorch from
+`requirements-gpu.txt` when needed, and verifies GPU access before training.
+The CUDA runtime is bundled in the wheel; a separate CUDA Toolkit is unnecessary.
+For manual setup, install `requirements-lock.txt` followed by `requirements-gpu.txt`.
+Keep the laptop plugged in and close GPU-heavy programs while training. If memory is
+still insufficient, reduce `max_length` to 96 or 64. A short trial is needed to confirm
+memory fit and estimate runtime; no measured training-time estimate is available yet.
+The model card lists **CC BY-NC-SA 4.0**; review its terms and cite the model and
+normalizer papers before distributing or using derived models.
 
 Replace the workbook or change `train_baseline.py` to update preprocessing, features,
 classifier, or split settings. The launcher compares SHA-256 fingerprints of the data,
@@ -64,10 +89,14 @@ local model metadata file. It retrains when they differ. Model artifact changes 
 invalidate the fingerprint. Keep model-specific wording in `app.py` aligned with changes.
 
 Error analysis evaluates the **saved model** against its reproducible held-out split,
-so exported errors correspond to the demo artifact. SVM score margins are not probabilities.
-Only load trusted joblib artifacts; model deserialization can execute code.
+so exported errors correspond to the demo artifact. Class-logit gaps are not calibrated
+probabilities or clinical risk estimates. Load only trusted model artifacts.
 
-## Baseline and evaluation
+## Historical SVM baseline and evaluation
+
+**The scores below are from the previous SVM, not BanglaBERT.** BanglaBERT has not yet
+been trained/evaluated in this migration. Its scores will be written to
+`reports/banglabert/baseline_results.json` after training; improvement is not guaranteed.
 
 | Configuration | Accuracy | Macro-F1 | Weighted-F1 |
 |---|---:|---:|---:|
@@ -91,10 +120,11 @@ and the proposed hard-negative experiment remain research work.
 app.py                     Local classification demo
 project.py                 Commands, shared paths, model provenance
 project_config.json        Dataset and artifact locations
-train_baseline.py          Cleaning, feature comparison, evaluation
+train_baseline.py          Cleaning, BanglaBERT fine-tuning, evaluation
+banglabert_model.py        Normalization, training loop, local inference
 analyze_errors.py          Saved-model held-out error exports
 scripts/bootstrap.ps1      Supported Python and environment setup
-requirements-lock.txt      Exact tested Windows dependency versions
+requirements-lock.txt      Windows baseline pins plus transformer dependencies
 tests/                     Synthetic tests; no private workbook needed
 .github/workflows/         Windows CI
 data/ models/ reports/     Local research inputs and generated outputs
