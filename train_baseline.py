@@ -1,8 +1,7 @@
-"""Reproduce the BMHD Bengali-text Linear SVM baseline."""
+"""Fine-tune BanglaBERT on BMHD; retain SVM builders for historical comparisons."""
 import json
 import time
 
-import joblib
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
@@ -10,7 +9,8 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.svm import LinearSVC
 
-from project import DATA_PATH, MODEL_PATH, REPORT_DIR, training_inputs, write_metadata
+from project import CONFIG, DATA_PATH, MODEL_PATH, REPORT_DIR, training_inputs, write_metadata
+from banglabert_model import fit_model
 
 MODEL_DIR = MODEL_PATH.parent
 RANDOM_STATE = 42
@@ -134,17 +134,49 @@ def main():
     experiment_rows = []
     model_reports = {}
     final_model = None
+    validation_summary = None
+    settings = CONFIG["training"]
+    validation_size = float(settings.get("validation_size", 0.0) or 0.0)
 
-    # Same split and classifier; compare word-only against word + character TF-IDF.
-    for experiment_name, include_char in [
-        ("Word TF-IDF only", False),
-        ("Word + character TF-IDF", True),
-    ]:
-        model = build_model(include_character_ngrams=include_char)
-        started = time.time()
-        model.fit(X_train, y_train)
+    for experiment_name in ["BanglaBERT fine-tuned on BMHD"]:
+        model = None
+        work_started = time.time()
+        if validation_size > 0:
+            X_fit, X_val, y_fit, y_val = train_test_split(
+                X_train, y_train, test_size=validation_size,
+                random_state=RANDOM_STATE, stratify=y_train,
+            )
+            validation_started = time.time()
+            validation_model = fit_model(X_fit, y_fit, validation=(X_val, y_val))
+            validation_seconds = round(time.time() - validation_started, 2)
+            best_epochs = int(validation_model.best_epoch)
+            validation_summary = {
+                "fit_rows": int(len(X_fit)),
+                "validation_rows": int(len(X_val)),
+                "selection_metric": settings.get("selection_metric", "macro_f1"),
+                "best_epoch": best_epochs,
+                "best_val_score": validation_model.best_val_macro_f1,
+                "epochs": validation_model.training_history,
+                "seconds": validation_seconds,
+            }
+            print(f"Validation finished in {validation_seconds}s; best epoch: {best_epochs}; "
+                  f"best val {validation_summary['selection_metric']}: "
+                  f"{validation_model.best_val_macro_f1:.4f}", flush=True)
+            if settings.get("refit_full_train", True):
+                original_epochs = settings["epochs"]
+                settings["epochs"] = best_epochs
+                print(f"Refitting best checkpoint recipe on all {len(X_train)} training rows "
+                      f"for {best_epochs} epochs...", flush=True)
+                try:
+                    model = fit_model(X_train, y_train)
+                finally:
+                    settings["epochs"] = original_epochs
+            else:
+                model = validation_model
+        else:
+            model = fit_model(X_train, y_train)
         predictions = model.predict(X_test)
-        elapsed = round(time.time() - started, 2)
+        elapsed = round(time.time() - work_started, 2)
         report = classification_report(
             y_test, predictions, labels=labels, output_dict=True, zero_division=0
         )
@@ -154,7 +186,7 @@ def main():
         experiment_rows.append(
             {
                 "experiment": experiment_name,
-                "classifier": "LinearSVC(C=1.0)",
+                "classifier": "csebuetnlp/banglabert + sequence classification head",
                 "accuracy": accuracy,
                 "macro_f1": macro_f1,
                 "weighted_f1": weighted_f1,
@@ -167,31 +199,32 @@ def main():
             "weighted_f1": weighted_f1,
             "classification_report": report,
         }
-        if include_char:
-            final_model = model
-            final_predictions = predictions
-            final_report = report
-            final_elapsed = elapsed
+        final_model = model
+        final_predictions = predictions
+        final_report = report
+        final_elapsed = elapsed
 
     pd.DataFrame(experiment_rows).to_csv(REPORT_DIR / "feature_comparison.csv", index=False)
     results = {
-        "selected_model": "Word TF-IDF (1-2 grams) + character TF-IDF (2-5 grams) + LinearSVC(C=1.0)",
+        "selected_model": "csebuetnlp/banglabert fine-tuned on BMHD",
         "input_column": "Bengali_Description",
         "test_size": TEST_SIZE,
         "random_state": RANDOM_STATE,
         "stratified_split": True,
+        "training_config": dict(settings),
+        "validation": validation_summary,
         "experiments": model_reports,
         "selected_model_results": {
-            "accuracy": model_reports["Word + character TF-IDF"]["accuracy"],
-            "macro_f1": model_reports["Word + character TF-IDF"]["macro_f1"],
-            "weighted_f1": model_reports["Word + character TF-IDF"]["weighted_f1"],
+            "accuracy": accuracy,
+            "macro_f1": macro_f1,
+            "weighted_f1": weighted_f1,
             "training_and_evaluation_seconds": final_elapsed,
             "labels": labels,
             "classification_report": final_report,
             "confusion_matrix": confusion_matrix(y_test, final_predictions, labels=labels).tolist(),
         },
     }
-    joblib.dump(final_model, MODEL_PATH, compress=3)
+    final_model.save(MODEL_PATH)
     (REPORT_DIR / "dataset_audit.json").write_text(
         json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -220,7 +253,7 @@ def main():
     clean[["Mental_State", "split"]].to_csv(REPORT_DIR / "split_manifest.csv", index=False)
     write_metadata(inputs)
 
-    print("BMHD baseline training complete")
+    print("BMHD BanglaBERT fine-tuning complete")
     print(f"Raw rows: {audit['raw_rows']}")
     print(f"Clean rows: {audit['clean_rows']}")
     print(f"Conflicting text groups removed: {audit['conflicting_text_groups']}")
