@@ -1,10 +1,6 @@
-"""Train and evaluate two sparse TF-IDF baselines on BMHD."""
+"""Train and evaluate BanglaBERT on BMHD; retain historical TF-IDF builders."""
 import json
 import time
-from tempfile import TemporaryDirectory
-
-import joblib
-from threadpoolctl import threadpool_limits
 
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -14,7 +10,8 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.svm import LinearSVC
 
-from project import DATA_PATH, MODEL_PATH, REPORT_DIR, MODEL_NAMES, training_inputs, write_metadata
+from project import CONFIG, DATA_PATH, MODEL_PATH, REPORT_DIR, training_inputs, write_metadata
+from .banglabert_model import fit_model
 
 MODEL_DIR = MODEL_PATH.parent
 RANDOM_STATE = 42
@@ -122,66 +119,145 @@ def main():
     if not DATA_PATH.is_file():
         raise FileNotFoundError(f"Place the BMHD workbook at {DATA_PATH} before training.")
 
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
     inputs = training_inputs()
     clean, audit = clean_bmhd(pd.read_excel(DATA_PATH))
     X_train, X_test, y_train, y_test = split_data(clean)
-    labels = sorted(clean["Mental_State"].unique())
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    models, summaries = {}, []
-    results = {
-        "inputs": inputs,
-        "dataset_audit": audit,
-        "split": {"train_rows": len(X_train), "test_rows": len(X_test),
-                  "test_size": TEST_SIZE, "random_state": RANDOM_STATE,
-                  "stratified": True},
-        "experiments": {},
-    }
 
-    for key, name in MODEL_NAMES.items():
-        print(f"Training {name}...", flush=True)
-        started = time.perf_counter()
-        model = build_model(key)
-        with threadpool_limits(limits=1):
-            model.fit(X_train, y_train)
-            predictions = model.predict(X_test)
+    labels = sorted(clean["Mental_State"].unique())
+    experiment_rows = []
+    model_reports = {}
+    final_model = None
+    validation_summary = None
+    settings = CONFIG["training"]
+    validation_size = float(settings.get("validation_size", 0.0) or 0.0)
+
+    for experiment_name in ["BanglaBERT fine-tuned on BMHD"]:
+        model = None
+        work_started = time.time()
+        if validation_size > 0:
+            X_fit, X_val, y_fit, y_val = train_test_split(
+                X_train, y_train, test_size=validation_size,
+                random_state=RANDOM_STATE, stratify=y_train,
+            )
+            validation_started = time.time()
+            validation_model = fit_model(X_fit, y_fit, validation=(X_val, y_val))
+            validation_seconds = round(time.time() - validation_started, 2)
+            best_epochs = int(validation_model.best_epoch)
+            validation_summary = {
+                "fit_rows": int(len(X_fit)),
+                "validation_rows": int(len(X_val)),
+                "selection_metric": settings.get("selection_metric", "macro_f1"),
+                "best_epoch": best_epochs,
+                "best_val_score": validation_model.best_val_macro_f1,
+                "epochs": validation_model.training_history,
+                "seconds": validation_seconds,
+            }
+            print(f"Validation finished in {validation_seconds}s; best epoch: {best_epochs}; "
+                  f"best val {validation_summary['selection_metric']}: "
+                  f"{validation_model.best_val_macro_f1:.4f}", flush=True)
+            if settings.get("refit_full_train", True):
+                original_epochs = settings["epochs"]
+                settings["epochs"] = best_epochs
+                print(f"Refitting best checkpoint recipe on all {len(X_train)} training rows "
+                      f"for {best_epochs} epochs...", flush=True)
+                try:
+                    model = fit_model(X_train, y_train)
+                finally:
+                    settings["epochs"] = original_epochs
+            else:
+                model = validation_model
+        else:
+            model = fit_model(X_train, y_train)
+
+        predictions = model.predict(X_test)
+        elapsed = round(time.time() - work_started, 2)
         report = classification_report(
             y_test, predictions, labels=labels, output_dict=True, zero_division=0
         )
-        matrix = confusion_matrix(y_test, predictions, labels=labels)
-        summary = {
-            "model": name,
-            "accuracy": float(accuracy_score(y_test, predictions)),
-            "macro_f1": float(f1_score(y_test, predictions, average="macro")),
-            "weighted_f1": float(f1_score(y_test, predictions, average="weighted")),
-            "training_and_evaluation_seconds": round(time.perf_counter() - started, 2),
-        }
-        models[key] = model
-        summaries.append(summary)
-        results["experiments"][key] = {
-            **summary, "classification_report": report,
-            "labels": labels, "confusion_matrix": matrix.tolist(),
-        }
-        folder = REPORT_DIR / key
-        folder.mkdir(exist_ok=True)
-        pd.DataFrame([{"label": label, **report[label]} for label in labels]).to_csv(
-            folder / "per_class_metrics.csv", index=False
+        accuracy = float(accuracy_score(y_test, predictions))
+        macro_f1 = float(f1_score(y_test, predictions, average="macro"))
+        weighted_f1 = float(f1_score(y_test, predictions, average="weighted"))
+        experiment_rows.append(
+            {
+                "experiment": experiment_name,
+                "classifier": "csebuetnlp/banglabert + sequence classification head",
+                "accuracy": accuracy,
+                "macro_f1": macro_f1,
+                "weighted_f1": weighted_f1,
+                "training_and_evaluation_seconds": elapsed,
+            }
         )
-        pd.DataFrame(matrix, index=labels, columns=labels).to_csv(folder / "confusion_matrix.csv")
+        model_reports[experiment_name] = {
+            "accuracy": accuracy,
+            "macro_f1": macro_f1,
+            "weighted_f1": weighted_f1,
+            "classification_report": report,
+        }
+        final_model = model
+        final_predictions = predictions
+        final_report = report
+        final_elapsed = elapsed
 
-    pd.DataFrame(summaries).to_csv(REPORT_DIR / "model_comparison.csv", index=False)
-    (REPORT_DIR / "dataset_audit.json").write_text(json.dumps(audit, indent=2), encoding="utf-8")
-    (REPORT_DIR / "baseline_results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
-    manifest = clean[["Mental_State"]].assign(split="train")
-    manifest.loc[X_test.index, "split"] = "test"
-    manifest.to_csv(REPORT_DIR / "split_manifest.csv", index_label="cleaned_row_index")
+    pd.DataFrame(experiment_rows).to_csv(REPORT_DIR / "feature_comparison.csv", index=False)
+    results = {
+        "selected_model": "csebuetnlp/banglabert fine-tuned on BMHD",
+        "input_column": "Bengali_Description",
+        "test_size": TEST_SIZE,
+        "random_state": RANDOM_STATE,
+        "stratified_split": True,
+        "training_config": dict(settings),
+        "validation": validation_summary,
+        "experiments": model_reports,
+        "selected_model_results": {
+            "accuracy": accuracy,
+            "macro_f1": macro_f1,
+            "weighted_f1": weighted_f1,
+            "training_and_evaluation_seconds": final_elapsed,
+            "labels": labels,
+            "classification_report": final_report,
+            "confusion_matrix": confusion_matrix(y_test, final_predictions, labels=labels).tolist(),
+        },
+    }
+    final_model.save(MODEL_PATH)
+    (REPORT_DIR / "dataset_audit.json").write_text(
+        json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (REPORT_DIR / "baseline_results.json").write_text(
+        json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
-    with TemporaryDirectory(dir=MODEL_DIR) as temp:
-        candidate = MODEL_DIR / temp / MODEL_PATH.name
-        joblib.dump(models, candidate)
-        candidate.replace(MODEL_PATH)
+    class_rows = []
+    for label in labels:
+        row = final_report[label]
+        class_rows.append(
+            {
+                "label": label,
+                "precision": row["precision"],
+                "recall": row["recall"],
+                "f1_score": row["f1-score"],
+                "support": int(row["support"]),
+            }
+        )
+    pd.DataFrame(class_rows).to_csv(REPORT_DIR / "per_class_metrics.csv", index=False)
+    pd.DataFrame(
+        confusion_matrix(y_test, final_predictions, labels=labels), index=labels, columns=labels
+    ).to_csv(REPORT_DIR / "confusion_matrix.csv")
+    train_indices = set(X_train.index)
+    clean["split"] = ["train" if i in train_indices else "test" for i in clean.index]
+    clean[["Mental_State", "split"]].to_csv(REPORT_DIR / "split_manifest.csv", index=False)
     write_metadata(inputs)
-    print(pd.DataFrame(summaries).to_string(index=False), flush=True)
+
+    print("BMHD BanglaBERT fine-tuning complete")
+    print(f"Raw rows: {audit['raw_rows']}")
+    print(f"Clean rows: {audit['clean_rows']}")
+    print(f"Conflicting text groups removed: {audit['conflicting_text_groups']}")
+    print(f"Accuracy: {results['selected_model_results']['accuracy']:.4f}")
+    print(f"Macro-F1: {results['selected_model_results']['macro_f1']:.4f}")
+    print(f"Weighted-F1: {results['selected_model_results']['weighted_f1']:.4f}")
+    print(pd.DataFrame(experiment_rows).to_string(index=False))
+    print(f"Model saved to: {MODEL_PATH}")
 
 
 if __name__ == "__main__":
