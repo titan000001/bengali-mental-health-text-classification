@@ -22,24 +22,35 @@ METADATA_PATH = MODEL_PATH.with_suffix(".metadata.json")
 
 
 def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    path = Path(path)
+    hasher = hashlib.sha256()
+    files = sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
+    for item in files:
+        if path.is_dir():
+            hasher.update(item.relative_to(path).as_posix().encode("utf-8") + b"\0")
+        with item.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def training_inputs():
     return {
         "dataset_sha256": digest(DATA_PATH),
         "training_code_sha256": digest(ROOT / "train_baseline.py"),
+        "model_code_sha256": digest(ROOT / "banglabert_model.py"),
         "workflow_code_sha256": digest(ROOT / "project.py"),
         "config_sha256": digest(ROOT / "project_config.json"),
         "packages": {
             name: importlib.metadata.version(name)
-            for name in ("scikit-learn", "numpy", "scipy", "pandas", "joblib", "openpyxl")
+            for name in ("scikit-learn", "numpy", "scipy", "pandas", "openpyxl",
+                         "torch", "transformers", "tokenizers", "safetensors", "normalizer")
         },
     }
 
 
 def model_status():
-    if not MODEL_PATH.is_file():
+    if not MODEL_PATH.exists():
         return False, "No trained model found."
     if not DATA_PATH.is_file():
         return False, f"Dataset missing: {DATA_PATH}"
@@ -90,7 +101,7 @@ def main():
             if not valid:
                 if not DATA_PATH.is_file():
                     raise FileNotFoundError(f"Place your workbook at {DATA_PATH} before launching.")
-                print(reason + " Training the current baseline...", flush=True)
+                print(reason + " Fine-tuning BanglaBERT (first run requires internet; CPU training can be slow)...", flush=True)
                 from train_baseline import main as train
                 train()
             return subprocess.call([
