@@ -3,3 +3,6 @@ openpyxl>=3.1.2
 scikit-learn==1.8.0
 joblib==1.5.3
 streamlit>=1.67,<2
+torch==2.6.0
+transformers==4.51.3
+normalizer @ https://github.com/csebuetnlp/normalizer/archive/d405944dde5ceeacb7c2fd3245ae2a9dea5f35c9.zip

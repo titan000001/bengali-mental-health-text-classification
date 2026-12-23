@@ -1,5 +1,6 @@
 # Tested on Windows x64 / Python 3.12. Regenerate deliberately after dependency updates.
-# This full transitive lock is intentionally platform-specific; Windows is the supported target.
+# Original Windows baseline lock plus pinned BanglaBERT dependencies below.
+# New transitive dependencies are resolved by pip; this is not yet a full transformer lock.
 altair==6.3.0
 anyio==4.16.0
 attrs==26.1.0
@@ -41,3 +42,6 @@ urllib3==2.8.0
 uvicorn==0.54.0
 watchdog==7.1.0
 websockets==17.4
+torch==2.6.0
+transformers==4.51.3
+normalizer @ https://github.com/csebuetnlp/normalizer/archive/d405944dde5ceeacb7c2fd3245ae2a9dea5f35c9.zip
