@@ -1,5 +1,24 @@
 {
   "dataset": "data/BMHD.xlsx",
-  "model": "models/bmhd_tfidf_baselines.joblib",
-  "reports": "reports/baselines"
+  "model": "models/bmhd_banglabert",
+  "reports": "reports/banglabert",
+  "pretrained_model": "csebuetnlp/banglabert",
+  "training": {
+    "epochs": 8,
+    "batch_size": 8,
+    "max_length": 256,
+    "learning_rate": 0.00002,
+    "gradient_accumulation_steps": 1,
+    "mixed_precision": true,
+    "gradient_checkpointing": false,
+    "scheduler": "cosine",
+    "warmup_ratio": 0.1,
+    "label_smoothing": 0.05,
+    "validation_size": 0.1,
+    "selection_metric": "macro_f1",
+    "early_stopping_patience": 2,
+    "refit_full_train": true,
+    "class_weight_power": 0.0,
+    "seed": 42
+  }
 }
