@@ -7,6 +7,7 @@ data/*.json
 *.pyc
 models/*.joblib
 models/*.metadata.json
+models/bmhd_banglabert*/
 reports/*.csv
 reports/*.json
 reports/*.png
@@ -16,4 +17,5 @@ reports/*.png
 .gstack/
 
 /reports/baselines/
+/reports/banglabert/
 /.local-archive/
